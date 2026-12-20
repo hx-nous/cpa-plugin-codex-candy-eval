@@ -23,14 +23,7 @@ Read deployment values from ignored `.env`; `.env.example` is a placeholder temp
 
 ## Deployment and Verification
 
-After plugin code, UI, build, or installer changes, complete the following without routine reconfirmation. Documentation and local setup changes are exempt. Preserve plugin state and history.
-
-1. Before deploying a new `pluginVersion`, update CPA's `store.version` and `store.release-tag` pins; mismatched files are skipped by the loader.
-2. Run `scripts/deploy.sh`. It builds, uploads with checksum verification, backs up existing versioned libraries to `plugin-backups/`, installs the versioned library, restarts only `cli-proxy-api`, and checks that the new file is registered and enabled. Inspect the server manually only if the script fails or the deployment layout changes.
-3. Open `CPA_BASE_URL` in a browser, log in with the configured password, and verify the changed flow and authenticated API calls. Run one evaluation on one enabled account; confirm completion, results, and history after refresh. Minimize quota use; a wrong model answer is not a plugin failure.
-4. If deployment breaks CPA or the plugin, restore the backup printed by the script under its original name, remove the new file, and restart through the same Compose file.
-
-Report checks, artifact version/checksum, verification results, and any blockers or incomplete checks.
+Never deploy to, restart, modify, or send model requests through a live CPA without explicit operator authorization for that operation. Build and test with mocked credentials or an isolated test instance. Preserve plugin state and history. Production changes require a backup and tested rollback.
 
 ## Commits and Releases
 

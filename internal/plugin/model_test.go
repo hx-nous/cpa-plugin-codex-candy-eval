@@ -250,3 +250,36 @@ func TestExecuteModel(t *testing.T) {
 		}
 	}
 }
+
+func TestGlobalModelSlots(t *testing.T) {
+	var releases []func()
+	defer func() {
+		for _, release := range releases {
+			release()
+		}
+	}()
+	for i := 0; i < globalModelConcurrency; i++ {
+		release, err := acquireModelSlot(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		releases = append(releases, release)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if release, err := acquireModelSlot(ctx); !errors.Is(err, context.Canceled) {
+		if release != nil {
+			release()
+		}
+		t.Fatalf("full semaphore with canceled context: %v", err)
+	}
+	releases[0]()
+	releases = releases[1:]
+	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	release, err := acquireModelSlot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}

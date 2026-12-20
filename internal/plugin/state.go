@@ -71,7 +71,7 @@ func skippedRecord(model string) record {
 }
 
 var (
-	statePath = "plugins/" + pluginID + "-state.json"
+	statePath = "plugin-data/" + pluginID + "-state.json"
 	// records is the state of every test, guarded by mu.
 	records = emptyState()
 	loaded  bool

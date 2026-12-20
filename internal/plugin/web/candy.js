@@ -14,7 +14,7 @@ const candyRecordMeta = (r) => `<div class="result-meta">${candyVerdict(r)}${met
 // Answers come from untrusted upstreams: raw HTML is escaped, links and images stay text, and Temml
 // refuses commands that need trust, such as \href. The CJK plugin lets emphasis close after full-width
 // punctuation, as in **答案：**21.
-const markdown = markdownit({ breaks: true }).disable(["link", "image", "autolink"])
+const markdown = markdownit({ breaks: true, html: false }).disable(["link", "image", "autolink"])
   .use(markdownItCjkFriendly).use(texmath, { engine: temml, delimiters: ["dollars", "brackets"] });
 const answerHTML = (r) => r.error ? esc(r.error) : markdown.render(r.answer || "");
 const answerKey = (credentialID, r) => JSON.stringify([credentialID, r.id]);

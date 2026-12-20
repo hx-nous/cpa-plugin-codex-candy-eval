@@ -47,6 +47,24 @@ const modelAttempts = 3
 
 var retryDelay = 2 * time.Second
 
+// Bound plugin requests across all test types, including retries.
+const globalModelConcurrency = 6
+
+var modelSlots = make(chan struct{}, globalModelConcurrency)
+
+func acquireModelSlot(ctx context.Context) (func(), error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case modelSlots <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-modelSlots
+			return nil, err
+		}
+		return func() { <-modelSlots }, nil
+	}
+}
+
 // retryableError marks a failure that sending the request again may avoid.
 type retryableError struct{ error }
 
@@ -64,11 +82,18 @@ func askCodex(ctx context.Context, auth credential, model, effort, instructions,
 		if err = ctx.Err(); err != nil {
 			return
 		}
+		release, slotErr := acquireModelSlot(ctx)
+		if slotErr != nil {
+			return out, attempts, slotErr
+		}
 		attempts++
 		requestCtx, cancel := context.WithTimeoutCause(ctx, limit, timeout)
-		var response modelResponse
-		response, err = executeModel(requestCtx, auth, model, body, headers)
-		cancel()
+		response, requestErr := func() (modelResponse, error) {
+			defer release()
+			defer cancel()
+			return executeModel(requestCtx, auth, model, body, headers)
+		}()
+		err = requestErr
 		out.Answer = response.Answer
 		out.add(response.usage)
 		if err == nil && accept != nil {

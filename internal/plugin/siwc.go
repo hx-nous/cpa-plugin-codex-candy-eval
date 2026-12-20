@@ -68,6 +68,12 @@ func evaluateSIWC(ctx context.Context, auth credential, model string) siwcRecord
 		r.Status, r.Error = "skipped", siwcOffMessage
 		return r
 	}
+	release, err := acquireModelSlot(ctx)
+	if err != nil {
+		r.Status, r.Error = "failed", err.Error()
+		return r
+	}
+	defer release()
 	ctx, cancel := context.WithTimeout(ctx, siwcTimeout)
 	defer cancel()
 	// No Codex client markers or Responses Lite context: those select the outer OAuth partition.

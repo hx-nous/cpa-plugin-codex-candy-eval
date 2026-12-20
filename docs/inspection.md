@@ -1,125 +1,67 @@
-# 定时糖果巡检
+# 定时糖果巡检（HX Fork）
 
-[巡检脚本](../examples/inspection.py) 用糖果题检查账号，每次先测一次。默认只记录结果；开启 `ADJUST_PRIORITY` 后，确认账号恢复或降智时自动调整 priority，并通过 ntfy 或 Bark 通知。
+独立 Python 3.8+ 脚本，仅依赖标准库。默认不调整 CPA 的账号 priority。Telegram、SMTP 邮件、ntfy、Bark 四个渠道可同时开启；任一渠道失败不影响其他渠道。通知只包含模型、判定和匿名账号标签，默认不发送邮箱、凭证、Token 或原始响应。
 
-## 巡检规则
+## 检查规则
 
-以巡检开始时的 priority 为准，默认 `0` 表示降智账号，`99` 表示正常账号：
+- 默认跳过已识别的 Free、禁用、冷却或正在测试的凭证。
+- 每次首测一次，首次答错或从已确认答错变为答对时，再复测两次。恢复复测前等待 240 秒。
+- 三次都答错或恢复时三次都答对才发送状态变化通知。请求失败、结果不完整或不一致不产生降智结论。糖果题仅是代理指标，不能证明真实模型身份。
+- 本地状态按模型、推理强度和凭证 ID 的 SHA-256 标记记录；认证文件名和邮箱不写入巡检状态。所有已配置渠道成功后才推进通知状态；部分渠道失败可能在以后再次收到相同通知（不保证 exactly-once）。
+- 每批最多 6 个账号，测试会消耗实际额度。第一次只测试一个账号，再逐渐扩大范围。首次正常不告警，首次连续答错告警。
+- 可选开启 CPA_ADJUST_PRIORITY=true，仅对原 priority 为 99/0 的 auth_files 文件调整到 0/99，并在调整前再读取账号状态。该选项会改变线上路由，默认关闭；不要直接在生产环境开启。
 
-| 原 priority | 首测结果 | 处理 |
-| --- | --- | --- |
-| `0` | 答错 | 保持 `0`，不复测、不通知 |
-| `0` | 答对 | 等待 240 秒，再测两次；三次都答对才调为 `99`，通知恢复正常 |
-| `99` | 答对 | 保持 `99`，不复测、不通知 |
-| `99` | 答错 | 直接再测两次；三次都答错才调为 `0`，通知确认降智 |
+## 配置
 
-三次结果不一致、请求失败或测试记录不完整时，保持 priority，不通知。答对与否以插件判定为准：答案中包含不与其他数字相连的 `21`，即视为答对。
-
-没有设置过 priority 的认证文件视为 `0`。其他 priority 和配置中的 API Key 只测试，不自动调整。priority 只在巡检开始时读取，后续不重复校验；历史答题不计入本次判定。
-
-默认跳过插件已识别的 Free 账号，以及禁用、冷却或正在测试的凭证。插件通过 `/state` 的 `plan_type` 返回订阅类型，来源为 CPA 的订阅字段、认证文件的 `plan_type` 或 ID Token 中的 `chatgpt_plan_type`。订阅未知时仍测试。
-
-## 部署
-
-需要插件 v0.3.13 或更高版本、CPA 管理密钥，以及能访问 CPA 的 Linux 或 macOS 机器。脚本使用 Python 3.8 或更高版本，只依赖标准库。
-
-### 1. 下载脚本
+从自己核验的固定 commit 获取 examples/inspection.py、examples/notifications.py 和 examples/inspection.env.example 三个文件。在 Linux 上用专用目录及用户运行。
 
 ```sh
-mkdir -p ~/cpa-inspection
-curl -fsSL -o ~/cpa-inspection/inspection.py https://raw.githubusercontent.com/haowang02/cpa-plugin-codex-candy-eval/main/examples/inspection.py
-chmod 600 ~/cpa-inspection/inspection.py
+cd ~/cpa-inspection
+umask 077
+cp inspection.env.example inspection.env
+chmod 600 inspection.env
+# 在本地编辑 inspection.env，不要提交 Git、分享或粘贴凭据。
 ```
 
-脚本保存管理密钥和推送配置，文件权限应保持为 `600`。
+- CPA_URL：HTTPS 管理地址（不含 /management.html）；本机回环 HTTP 也允许。CPA_MANAGEMENT_KEY：管理密钥。
+- CPA_MODEL / CPA_EFFORT：所选测试模型及推理强度。
+- CPA_INCLUDE / CPA_EXCLUDE：逗号分隔的 glob 过滤规则，匹配凭证名称或邮箱。第一次填单个文件名；留空表示不限。
+- CPA_NOTIFY_NAMES=false：匿名通知，如账号 #f54ef429b196；只有明确需要公开到指定渠道时才开启。
+- CPA_INSPECTION_STATE：可选独立状态文件路径，父目录必须已存在。
 
-### 2. 配置
+### Telegram
 
-编辑脚本开头的配置，填写 `CPA_URL` 和 `MANAGEMENT_KEY`。`CPA_URL` 是管理面板网址中 `/management.html` 之前的部分，例如 `https://cpa.example.com`。
+通过 @BotFather 创建 Bot，向它发送消息或添加到私有群组。通过 Telegram 官方 Bot API getUpdates 等方式获得目标 chat ID。填写 TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID。无需自建 ntfy；使用 Telegram 官方 HTTPS API，目标群组成员可看到通知内容。
 
-| 配置 | 默认值与用途 |
-| --- | --- |
-| `MODEL`、`EFFORT` | `gpt-6.1-sol`、`low`；首测和复测使用相同模型与推理强度 |
-| `INCLUDE`、`EXCLUDE` | `["codex-*"]`、`[]`；按邮箱或名称选择、排除凭证 |
-| `SKIP_FREE` | `True`；跳过已识别的 Free 订阅 |
-| `ADJUST_PRIORITY` | `False`；设为 `True` 后自动调整并通知，否则只记录结果和调整建议 |
-| `DEGRADED_PRIORITY`、`NORMAL_PRIORITY` | `0`、`99`；降智和正常账号的 priority |
-| `RECOVERY_DELAY_SECONDS` | `240`；降智账号首测答对后的复测等待时间 |
-| `MAX_WAIT_MINUTES` | `30`；每轮测试完成的等待上限，不含恢复前的等待时间 |
+### 邮件
 
-范围规则支持 `*`、`?` 和字符集合，匹配邮箱或凭证名称。`INCLUDE` 留空表示不限范围；`EXCLUDE` 优先排除。例如：
+填写 SMTP_HOST、SMTP_FROM、SMTP_TO（多个收件人逗号分隔），需要登录时同时填写 SMTP_USERNAME 和 SMTP_PASSWORD。推荐服务商的应用专用密码。选择 SMTP_SECURITY=ssl/SMTP_PORT=465 或 starttls/587（按供应商要求）。拒绝明文 SMTP，验证服务器 TLS 证书。
 
-```python
-INCLUDE = ["alice@gmail.com", "bob@outlook.com"]
-INCLUDE = ["*-pro.json", "*-team.json"]
-EXCLUDE = ["*@example.com"]
-```
+### ntfy / Bark
 
-每个账号首测一次，需要确认状态变化的认证文件再测两次。请求会消耗账号额度。
+可选填写 NTFY_SERVER、NTFY_TOPIC；用户名密码采用 Basic，只有 Token 时填 NTFY_PASSWORD。建议使用自建服务的认证私有主题，不使用公开主题；Bark 填入 HTTPS 推送 URL。
 
-### 3. 配置通知
+## 手动验证及定时
 
-ntfy 填写 `NTFY_SERVER` 和 `NTFY_TOPIC`；需要认证时填写 `NTFY_USERNAME` 和 `NTFY_PASSWORD`，使用访问令牌时用户名留空、密码填令牌。Bark 填写 `BARK_URL`。两个渠道都配置时都会推送，均留空则不推送。
-
-只有成功调整 priority 的账号才通知。同一轮的恢复和降智分别汇总，文案包含模型、判定和账号的 priority 变化：
-
-```text
-CPA 巡检：账号恢复正常
-糖果测试 · gpt-6.1-sol
-判定：连续 3 次答对
-
-- codex-alice@example.com-pro.json：priority 0 → 99
-
-已提高使用优先级。
-```
-
-降智通知使用「CPA 巡检：账号确认降智」标题，判定为「连续 3 次答错」，列出 `priority 99 → 0`，并说明后续确认恢复后自动提权。
-
-### 4. 手动验证
+确保 inspection.env 是本人创建的可信 shell 环境文件，复杂值须适当单引号引用。设好凭据后：
 
 ```sh
-python3 ~/cpa-inspection/inspection.py
+cd ~/cpa-inspection
+set -a
+. ./inspection.env
+set +a
+python3 inspection.py --test-notification
+python3 inspection.py
 ```
 
-日志逐个记录答题判定和 priority，例如：
+第一条测试通知不连接 CPA、不消费模型额度。第二条才发起检测。通知失败以非零退出码结束；日志不显示原始异常内容。若确认正确，再配置定时任务。例如每小时执行一次，flock 防止脚本自身重叠；换为实际绝对路径：
 
-```text
-2026-10-08 12:00:03 糖果巡检 · gpt-6.1-sol：3 个账号，跳过 1 个 Free 账号
-  首测：3 个账号，每个账号 1 次
-  复测：1 个账号，每个账号 2 次
-  codex-alice@example.com-pro.json：首测答对，保持 priority 99
-  codex-bob@example.com-plus.json：三次均答错，priority 99 → 0
-  codex-carol@example.com-team.json：无有效结论，保持 priority 0
+```cron
+0 * * * * cd /home/user/cpa-inspection && /usr/bin/flock -n inspection.lock sh -c 'set -a; . ./inspection.env; set +a; /usr/bin/python3 -u inspection.py' >> inspection.log 2>&1
 ```
 
-### 5. 定时运行
+避免同时在管理面板手动启动同一账号的糖果测试；避免把测试记录误归因。周期应明显长于所需巡检时间。
 
-用 `command -v python3` 确认 Python 路径，再运行 `crontab -e` 添加任务。例如每小时整点运行一次：
+## API
 
-```text
-0 * * * * /usr/bin/python3 -u $HOME/cpa-inspection/inspection.py >> $HOME/cpa-inspection/inspection.log 2>&1
-```
-
-将 `/usr/bin/python3` 换成实际路径。巡检间隔应长于一次完整巡检的耗时，包括恢复确认前的 240 秒等待。用 `crontab -l` 查看任务，用 `tail -f ~/cpa-inspection/inspection.log` 查看日志。
-
-## 使用的 API
-
-以下请求使用 CPA 管理认证：`Authorization: Bearer <管理密钥>`，路径前缀为 `<CPA 地址>/v0/management`。
-
-- `GET /plugins/cpa-codex-candy-eval/state`：返回 `credentials`，包含凭证 `id`、`name`、`email`、`source`、`priority`、`plan_type`，正在进行的测试 `running`（`test` 为 `candy` 时是糖果测试），以及糖果测试记录 `candies`。每条记录有 `id`、`model`、`effort` 和 `status`：`correct` 答对、`wrong` 答错、`failed` 请求失败、`skipped` 已跳过。
-- `POST /plugins/cpa-codex-candy-eval/candy/run`：按凭证 ID 发起糖果测试，返回 `started`。首测 `runs=1`，复测 `runs=2`。
-- `PATCH /auth-files/fields`：修改认证文件的 priority。
-
-糖果测试请求示例：
-
-```json
-{"credential_ids":["<凭证 ID>"],"model":"gpt-6.1-sol","effort":"low","runs":1}
-```
-
-调整 priority 的请求示例：
-
-```json
-{"name":"<认证文件名>","priority":99}
-```
-
-脚本轮询 `/state`，等待所选账号的糖果测试结束，再读取本轮新增且模型、推理强度一致的记录。只有记录数量完整、状态都是答对或答错时，答题结果才参与判定。
+只调用 CPA 管理 API：GET /plugins/cpa-codex-candy-eval/state、POST /plugins/cpa-codex-candy-eval/candy/run。仅显式开启 CPA_ADJUST_PRIORITY 时才可能 PATCH /auth-files/fields。所有管理请求禁止重定向。

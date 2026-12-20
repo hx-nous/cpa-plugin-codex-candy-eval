@@ -7,3 +7,10 @@ dist/
 !.env.example
 .playwright-cli/
 .agents
+
+# Local inspection credentials and state.
+inspection.env
+inspection-state.json
+inspection.lock
+__pycache__/
+plugin-data/

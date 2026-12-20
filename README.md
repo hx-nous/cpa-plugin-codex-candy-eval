@@ -2,50 +2,23 @@
   <h1>Codex 降智测试（CLIProxyAPI 插件）</h1>
   <p>在 <a href="https://github.com/router-for-me/CLIProxyAPI">CLIProxyAPI</a> 管理面板中用<strong>糖果题</strong>、<strong>指纹检测</strong>、<strong>画鹈鹕</strong>和 <strong>SIWC 检测</strong>测试 Codex 凭证。</p>
   <p>
-    <a href="https://github.com/haowang02/cpa-plugin-codex-candy-eval/releases/latest"><img src="https://img.shields.io/github/v/release/haowang02/cpa-plugin-codex-candy-eval?label=release" alt="Latest release"></a>
-    <a href="https://github.com/haowang02/cpa-plugin-codex-candy-eval/releases"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/haowang02/cpa-plugin-codex-candy-eval/badges/downloads.json" alt="Plugin package downloads"></a>
     <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-blue" alt="Platforms: Windows, macOS, and Linux">
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
   </p>
 </div>
 <img src="docs/images/example.png" alt="example" width="100%" />
 
-## 安装
+## HX Fork：构建及安装
 
-### CPA 版本要求
+此分支基于上游 v0.4.8 固定源码（33d580559423cb0f2a6cf35bc2f3e0b1b5863416），保留 MIT 许可。版本 0.4.8-hx.1，专为 Linux amd64 构建。暂不自动发布或部署，也不要使用本仓库继承的上游一键安装脚本、插件商店更新或最新 Release。
 
-最低要求 CPA [v7.3.3](https://github.com/router-for-me/CLIProxyAPI/releases/tag/v7.3.3)。
+- 测试及构建见 [Actions](https://github.com/hx-nous/cpa-plugin-codex-candy-eval/actions)。只下载通过测试的固定 commit 的 hx-linux-amd64 artifact，并用 checksums.txt 核对二进制和源码 commit。
+- CPA 最低版本沿用上游 v7.3.3 要求；实际自定义 CPA 镜像兼容性需验证。
+- 插件二进制目录保留只读挂载。历史记录改存 CPA 工作目录下的 `plugin-data/cpa-codex-candy-eval-state.json`，管理员需预先创建可写目录（Docker 仅额外 RW 挂载 plugin-data），必要时先备份并复制旧 state 文件。
+- 不要同时保留两个可加载的同 ID 插件。若配置存在 store.version / store.release-tag，需与新版本匹配；若使用自动商店更新，先禁用该插件相关自动更新并确认加载规则。
+- 先用隔离的 CPA 测试实例和一个测试账号验收，包括重启持久化、插件启用和正常请求。正式替换前备份配置及现有插件，确定回滚方案。插件在 CPA 内部执行，无法承诺绝对安全。
 
-### 插件商店
-
-CPA 管理面板（CPAMC、CPAMP 或 [Oh My CPA](https://github.com/WizisCool/oh-my-cpa)）插件商店搜索安装 `cpa-codex-candy-eval`，并在面板左侧打开「Codex 降智测试」。
-
-### 人工安装
-
-进入 CPA 工作目录，执行对应的安装命令。macOS 和 Linux：
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/haowang02/cpa-plugin-codex-candy-eval/main/install.sh | sh
-```
-
-Windows 请先停止 CPA，再在 PowerShell 中运行：
-
-```powershell
-irm https://raw.githubusercontent.com/haowang02/cpa-plugin-codex-candy-eval/main/install.ps1 | iex
-```
-
-也可以从 [Releases](https://github.com/haowang02/cpa-plugin-codex-candy-eval/releases/latest) 下载对应平台的压缩包，解压后将插件文件重命名为 `cpa-codex-candy-eval-v<版本号>.<扩展名>`，放入对应的 `plugins/<系统>/<架构>/` 目录。
-
-在 CPA 的 `config.yaml` 中启用插件：
-
-```yaml
-plugins:
-  enabled: true
-  dir: "plugins"
-  configs:
-    cpa-codex-candy-eval:
-      enabled: true
-```
+详见 [定时巡检](docs/inspection.md)。
 
 ## 使用
 
@@ -86,24 +59,7 @@ plugins:
 
 ### 定时巡检
 
-巡检脚本定时用糖果题测试账号，默认跳过 Free 订阅。每个账号先测一次，状态变化须经两次复测确认；降智账号恢复前的复测等待 240 秒。开启自动调整后，脚本改变 priority，并通过 ntfy 或 Bark 通知恢复或降智。部署方法见 [定时糖果巡检](docs/inspection.md)。
-
-也可以补全下面的提示词，发给 Codex、Claude Code 等 AI 助手，让它帮你部署：
-
-```text
-请按照 https://raw.githubusercontent.com/haowang02/cpa-plugin-codex-candy-eval/main/docs/inspection.md 中的教程，在这台机器上部署 Codex 降智测试插件的定时巡检。
-
-我的配置（没写的项保持脚本默认值）：
-- CPA 地址：
-- CPA 管理密钥：
-- 巡检频率：（例如每 30 分钟）
-- 糖果测试模型和推理强度：（例如 gpt-6.1-sol、low）
-- 巡检范围：（例如所有 codex- 开头的认证文件）
-- 是否自动调整 priority：（是或否，可指定降智和正常账号的 priority）
-- 通知方式：（ntfy 的服务器地址、主题和账号密码，Bark 的推送地址，或不通知）
-
-部署后先手动运行一次，确认巡检能正常完成，再配置 crontab，最后告诉我日志的位置。缺少必要信息时先问我。
-```
+独立巡检脚本默认只检测，不改变 priority，支持 Telegram、SMTP 邮件、ntfy、Bark，支持多渠道同时告警，默认匿名账号标签。状态变化经三次测试确认，保留本地去重状态。脚本支持只发送测试通知，不连接 CPA。每批最多六个账号，插件所有测试类型同时最多发起六个模型请求。部署方法见 [定时糖果巡检](docs/inspection.md)。
 
 ## 致谢
 

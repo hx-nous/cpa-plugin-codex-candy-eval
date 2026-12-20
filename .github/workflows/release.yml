@@ -1,99 +1,50 @@
-name: Release
-
+name: HX pinned Linux build
 on:
   push:
-    tags:
-      - "v*"
-
+    branches: [hx-secure-v0.4.8]
+  workflow_dispatch:
 permissions:
   contents: read
-
 jobs:
-  check:
-    name: Test
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: Check tag matches plugin version
-        run: grep -q "pluginVersion *= \"${GITHUB_REF_NAME#v}\"" internal/plugin/plugin.go
-      - run: go vet ./...
-      - run: go test -race ./...
-      - run: node scripts/test-ui.cjs
-
   build:
-    name: Build ${{ matrix.os }}-${{ matrix.arch }}
-    needs: check
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: linux, arch: amd64, runner: ubuntu-24.04, ext: so, image: quay.io/pypa/manylinux2014_x86_64 }
-          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, ext: so, image: quay.io/pypa/manylinux2014_aarch64 }
-          - { os: darwin, arch: amd64, runner: macos-15-intel, ext: dylib }
-          - { os: darwin, arch: arm64, runner: macos-15, ext: dylib }
-          - { os: windows, arch: amd64, runner: windows-2025, ext: dll }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          go-version-file: go.mod
-
-      # manylinux2014 (glibc 2.17) keeps the plugin loadable on older Linux distributions.
-      - name: Build Linux plugin
-        if: matrix.os == 'linux'
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - name: Verify and test
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go mod verify
+          test -z "$(gofmt -l internal/plugin/model.go internal/plugin/model_test.go internal/plugin/siwc.go internal/plugin/state.go internal/plugin/plugin.go)"
+          go vet ./...
+          go test -race ./...
+          node scripts/test-ui.cjs
+          python3 -m unittest discover -s examples -p 'test_*.py'
+      - name: Build Linux amd64
         run: |
           mkdir -p dist
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$PWD:/src" -w /src -v "$(go env GOROOT):/opt/go:ro" \
-            -e GOROOT=/opt/go -e HOME=/tmp -e GOFLAGS=-buildvcs=false \
-            ${{ matrix.image }} \
+            -e GOROOT=/opt/go -e HOME=/tmp -e GOTOOLCHAIN=local -e GOFLAGS=-buildvcs=false \
+            quay.io/pypa/manylinux2014_x86_64@sha256:87d00d62fe5a878c2ac82a1b6dd025b930ff665db6204298eff11f5d13cd0c35 \
             /opt/go/bin/go build -trimpath -ldflags="-s -w" -tags cshared -buildmode=c-shared -o dist/cpa-codex-candy-eval.so ./cmd/cpa-codex-candy-eval
-
-      - name: Build plugin
-        if: matrix.os != 'linux'
-        shell: bash
-        env:
-          CGO_ENABLED: "1"
-        run: go build -trimpath -ldflags="-s -w" -tags cshared -buildmode=c-shared -o dist/cpa-codex-candy-eval.${{ matrix.ext }} ./cmd/cpa-codex-candy-eval
-
-      # The CPA plugin store needs <id>_<version>_<os>_<arch>.zip with the library at the zip root.
-      - name: Package
-        if: matrix.os != 'windows'
+      - name: Package and checksum
         run: |
-          name="cpa-codex-candy-eval_${GITHUB_REF_NAME#v}_${{ matrix.os }}_${{ matrix.arch }}"
-          tar -czf "$name.tar.gz" -C dist cpa-codex-candy-eval.${{ matrix.ext }}
-          zip -j "$name.zip" dist/cpa-codex-candy-eval.${{ matrix.ext }}
-
-      - name: Package
-        if: matrix.os == 'windows'
-        shell: pwsh
-        run: Compress-Archive -Path dist/cpa-codex-candy-eval.dll -DestinationPath "cpa-codex-candy-eval_$($env:GITHUB_REF_NAME.TrimStart('v'))_windows_amd64.zip"
-
-      - uses: actions/upload-artifact@v7
+          file dist/cpa-codex-candy-eval.so | grep -E 'ELF 64-bit.*x86-64'
+          mkdir -p artifacts
+          cp dist/cpa-codex-candy-eval.so artifacts/
+          zip -j artifacts/cpa-codex-candy-eval_0.4.8-hx.1_linux_amd64.zip dist/cpa-codex-candy-eval.so
+          git rev-parse HEAD > artifacts/source-commit.txt
+          (cd artifacts && sha256sum cpa-codex-candy-eval.so *.zip source-commit.txt > checksums.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ${{ matrix.os }}-${{ matrix.arch }}
-          path: cpa-codex-candy-eval_*_${{ matrix.os }}_${{ matrix.arch }}.*
+          name: hx-linux-amd64
+          path: artifacts/
           if-no-files-found: error
-
-  release:
-    name: Publish
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          path: assets
-          merge-multiple: true
-      - name: Generate checksums
-        working-directory: assets
-        run: sha256sum * > checksums.txt
-      - uses: softprops/action-gh-release@v3
-        with:
-          files: assets/*
-          generate_release_notes: true
